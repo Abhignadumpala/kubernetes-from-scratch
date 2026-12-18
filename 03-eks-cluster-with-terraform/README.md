@@ -4,6 +4,8 @@
 
 > **In short:** Clicking through the AWS console works for learning, but in real jobs we build EKS with **Terraform modules**: one `terraform apply` creates the VPC, the EKS cluster, the worker nodes (managed node group) and a bastion server we use to run `kubectl` and `helm`.
 
+> **Next:** [Bastion → Cluster → Pods: how it all connects](bastion-to-pods/README.md) (IAM role, access entry, kubeconfig, push an image to ECR and run it as pods).
+
 ## Table of Contents
 
 1. [Console vs Terraform](#1-console-vs-terraform)
