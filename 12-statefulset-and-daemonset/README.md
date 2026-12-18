@@ -91,6 +91,8 @@ Every RoboShop **microservice** is stateless, because its data lives in a databa
 | redis | Amazon ElastiCache |
 | rabbitmq | Amazon MQ |
 
+> 💡 **Redis used only as a cache** (losing the data is fine, it is rebuilt from the database) can run as a plain **Deployment**. In RoboShop, Redis holds cart and session data that users would lose, so it is a StatefulSet.
+
 > **Interview one-liner:** In RoboShop all 7 microservices are stateless Deployments because their data lives in the databases; MongoDB, MySQL, Redis and RabbitMQ are stateful, so they run as StatefulSets with PVCs, or as managed AWS services in production.
 
 ---

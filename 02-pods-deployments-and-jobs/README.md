@@ -9,6 +9,8 @@
 1. [Pod](#1-pod)
 2. [ReplicaSet](#2-replicaset)
 3. [Deployment](#3-deployment)
+   - [3.1 Deployment and ReplicaSet are both objects, but we create only the Deployment](#31-deployment-and-replicaset-are-both-objects-but-we-create-only-the-deployment)
+   - [3.2 Can we do rolling updates and rollbacks without a Deployment?](#32-can-we-do-rolling-updates-and-rollbacks-without-a-deployment)
 4. [Pod vs ReplicaSet vs Deployment](#4-pod-vs-replicaset-vs-deployment)
 5. [Multi-Container Pod](#5-multi-container-pod)
 6. [Init Container](#6-init-container)
@@ -193,6 +195,76 @@ kubectl rollout undo deployment/web                  # back to the previous vers
 | **Recreate** | Kill all old pods, then start new ones | Yes (short) |
 
 > Links to SRE: rollback is the first choice when a deploy breaks prod. See [War Rooms: rollback or fix forward](https://github.com/Abhignadumpala/devops-interview-prep/blob/main/day-03-war-rooms/README.md#6-rollback-or-fix-forward).
+
+### 3.1 Deployment and ReplicaSet are both objects, but we create only the Deployment
+
+**Definition:** a Deployment and a ReplicaSet are **both Kubernetes objects** (you can see each of them with `kubectl get`). We write and apply only the **Deployment**. The Deployment then **creates the ReplicaSet**, and the ReplicaSet creates the Pods.
+
+- **Deployment**: the object we write ("run 3 copies of my app with image v1").
+- **ReplicaSet**: created and managed **by the Deployment**. Its only job is to keep the right number of Pods running.
+- **Pod**: created by the ReplicaSet.
+
+**Analogy:** the Deployment is the **manager**, the ReplicaSet is the **team lead** and the Pods are the **workers**. You talk only to the manager; the manager picks the team lead.
+
+```
+ You write YAML
+      │
+      ▼
+ Deployment   web                 (we create this)
+      │ creates
+      ▼
+ ReplicaSet   web-7c5ddbdf54      (created by the Deployment)
+      │ creates
+      ▼
+ Pod web-7c5ddbdf54-abcde   Pod web-7c5ddbdf54-fgh12   Pod web-7c5ddbdf54-xyz34
+```
+
+Show all 3 objects; the names show who owns whom.
+
+```bash
+kubectl get deploy,rs,pods
+```
+
+**Why the extra ReplicaSet layer?** It is what makes rolling updates and rollbacks work. Each new version gets its **own ReplicaSet**:
+
+```
+ Image changed v1 → v2:
+ Deployment web
+  ├── ReplicaSet-old (v1)  3 → 0 Pods   (kept, with 0 Pods, for rollback)
+  └── ReplicaSet-new (v2)  0 → 3 Pods
+```
+
+`kubectl rollout undo` simply scales the old ReplicaSet back up.
+
+> **Interview one-liner:** A Deployment manages ReplicaSets, and a ReplicaSet manages Pods. We create only the Deployment; it creates a new ReplicaSet for every version, which is how rolling updates and rollbacks work.
+
+### 3.2 Can we do rolling updates and rollbacks without a Deployment?
+
+**Definition:** **no, not with a ReplicaSet alone.** A ReplicaSet only checks **how many** Pods are running, not **which version** they run. It keeps no history, so there is nothing to roll back to.
+
+- Change the image in a ReplicaSet from v1 to v2 and apply it → **the running Pods stay on v1**.
+- New Pods get v2 only when old ones die or you delete them by hand.
+- `kubectl rollout undo` does **not** work on a ReplicaSet: there are no revisions.
+
+**Analogy:** a ReplicaSet is a **headcount checker**: "are 3 people at work? yes → done". It never checks whether they wear the new uniform.
+
+```
+ ReplicaSet (template changed to v2)
+   Pod v1   Pod v1   Pod v1    ← still v1, nothing is updated
+```
+
+**Doing it by hand (the hard way):** create a second ReplicaSet with v2, scale it up and scale the old one down step by step, and scale back the other way to roll back. That manual work is exactly what a **Deployment automates**.
+
+| | ReplicaSet alone | Deployment |
+|---|---|---|
+| Keeps the Pod count | ✅ | ✅ (through its ReplicaSet) |
+| Rolling update | ❌ (manual only) | ✅ automatic |
+| Rollback | ❌ | ✅ `kubectl rollout undo` |
+| Revision history | ❌ | ✅ `kubectl rollout history` |
+
+> 💡 **DaemonSet** and **StatefulSet** also have rolling updates built in (`updateStrategy`). For stateless apps, the Deployment is the object that gives us them. See [StatefulSet and DaemonSet](../12-statefulset-and-daemonset/README.md).
+
+> **Interview one-liner:** A ReplicaSet only keeps the Pod count; it doesn't update running Pods when the template changes and has no rollback. A Deployment adds rolling updates and rollbacks by managing an old and a new ReplicaSet.
 
 ---
 
@@ -730,6 +802,15 @@ backoffLimit = retries before the Job fails; completions = successful runs neede
 
 **Q12. CronJob concurrencyPolicy options?**
 Allow (run together), Forbid (skip if still running), Replace (stop old, start new).
+
+**Q13. Is a ReplicaSet an object? Do we create it ourselves?**
+Yes, it is an object, but we don't create it. We create a Deployment, and the Deployment creates and manages the ReplicaSet, which creates the Pods.
+
+**Q14. Can a ReplicaSet do rolling updates or rollbacks on its own?**
+No. If you change its image, the running Pods stay on the old version, and it keeps no revision history. A Deployment does rolling updates by scaling a new ReplicaSet up and the old one down, and rolls back by scaling the old one up again.
+
+**Q15. When do you use a Deployment and when a StatefulSet?**
+A Deployment for stateless apps (web, APIs), where the Pods are interchangeable. A StatefulSet for stateful apps (MongoDB, MySQL, Redis, Kafka), where each Pod needs a fixed name, its own PVC and ordered startup. In production we often use managed databases like RDS instead. See [StatefulSet and DaemonSet](../12-statefulset-and-daemonset/README.md).
 
 ---
 
